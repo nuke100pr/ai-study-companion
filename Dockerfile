@@ -1,4 +1,6 @@
 FROM python:3.12-slim
+# Refresh Debian security fixes released after the upstream image build.
+RUN apt-get update -o Acquire::Retries=3 && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY requirements.txt .
