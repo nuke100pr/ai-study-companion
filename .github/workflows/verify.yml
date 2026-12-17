@@ -1,0 +1,98 @@
+name: Verify and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy this main revision to the configured cluster
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest ruff reportlab playwright
+      - run: ruff check recall tests ops && ruff format --check recall tests ops
+      - run: python -m pytest -q
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - run: helm lint deploy/chart --set ingress.host=study.example.org,keda.enabled=true
+      - uses: hashicorp/setup-terraform@v3
+      - run: |
+          terraform -chdir=infra fmt -check
+          terraform -chdir=infra init -backend=false
+          terraform -chdir=infra validate
+      - run: docker compose up -d --build --wait --wait-timeout 120
+      - run: |
+          playwright install --with-deps chromium
+          python tests/browser.py
+          curl -fsS http://localhost:3000/metrics
+      - uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: recall:local
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - if: failure()
+        run: docker compose logs --tail 100
+      - if: github.event_name == 'workflow_dispatch' && inputs.deploy
+        run: docker save recall:local | gzip > recall.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy
+        with:
+          name: image
+          path: recall.tar.gz
+          retention-days: 1
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    needs: verify
+    environment: production
+    runs-on: ubuntu-latest
+    concurrency: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested image and roll out
+        env:
+          CONFIG: ${{ secrets.KUBECONFIG_B64 }}
+          DOMAIN: ${{ vars.STUDY_HOST }}
+          SCALE: ${{ vars.USE_KEDA || 'false' }}
+        run: |
+          test -n "$CONFIG" && test -n "$DOMAIN" || exit 1
+          export KUBECONFIG="$RUNNER_TEMP/cluster"
+          umask 077
+          printf '%s' "$CONFIG" | base64 -d > "$KUBECONFIG"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA"
+          docker load -i recall.tar.gz
+          docker tag recall:local "$IMAGE"
+          docker push "$IMAGE"
+          helm upgrade --install recall deploy/chart -n recall --atomic --timeout 8m \
+            --set-string image="$IMAGE" --set-string ingress.host="$DOMAIN" --set keda.enabled="$SCALE"
+          curl --retry 4 -fsS "https://$DOMAIN/"
