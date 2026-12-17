@@ -1,0 +1,6 @@
+apiVersion: v2
+name: recall
+description: Recall study companion API and asynchronous document processing
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

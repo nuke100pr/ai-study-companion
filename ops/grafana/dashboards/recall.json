@@ -1,0 +1,71 @@
+{
+  "uid": "recall",
+  "title": "Recall",
+  "schemaVersion": 39,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Study sets by state",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "h": 8,
+        "w": 24
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "recall"
+      },
+      "targets": [
+        {
+          "expr": "recall_decks",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Retained generations",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "h": 8,
+        "w": 24
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "recall"
+      },
+      "targets": [
+        {
+          "expr": "recall_generations",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Estimated chat spend on retained sets (USD)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "h": 8,
+        "w": 24
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "recall"
+      },
+      "targets": [
+        {
+          "expr": "recall_estimated_usd",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

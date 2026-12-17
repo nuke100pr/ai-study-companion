@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+python-multipart
+sqlalchemy
+psycopg[binary]
+pgvector
+pypdf
+celery[redis]
+openai
+prometheus-client
+boto3
+pyjwt
+argon2-cffi
+httpx

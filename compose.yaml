@@ -1,0 +1,58 @@
+x-app: &app
+  build: .
+  image: recall:local
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgresql+psycopg://recall:dev@db:5432/recall
+    REDIS_URL: redis://redis:6379/0
+    SECRET_KEY: ${SECRET_KEY:-development-only-change-before-hosting}
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: recall
+      POSTGRES_PASSWORD: dev
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, recall]
+      interval: 3s
+      retries: 15
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      retries: 15
+  api:
+    <<: *app
+    ports: ["127.0.0.1:3000:3000"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:3000/ready')"]
+      interval: 5s
+      retries: 20
+  dispatcher:
+    <<: *app
+    command: ["python", "-m", "recall.dispatcher"]
+  worker:
+    <<: *app
+    command: ["celery","-A","recall.jobs:queue","worker","-l","INFO","-c","2"]
+  prometheus:
+    profiles: [monitor]
+    image: prom/prometheus:v3.4.1
+    volumes: ["./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    profiles: [monitor]
+    image: grafana/grafana:12.1.1
+    volumes: ["./ops/grafana:/etc/grafana/provisioning:ro"]
+    ports: ["127.0.0.1:3001:3000"]
+volumes:
+  data:

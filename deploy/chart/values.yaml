@@ -1,0 +1,13 @@
+image: recall:local
+secret: recall-env
+apiReplicas: 2
+workerReplicas: 1
+serviceAccount: default
+keda:
+  enabled: false
+  maxReplicas: 8
+  queueTarget: 4
+ingress:
+  host: ""
+  className: nginx
+  tlsSecret: recall-tls

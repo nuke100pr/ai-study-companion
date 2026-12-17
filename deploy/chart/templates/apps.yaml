@@ -1,0 +1,79 @@
+{{- range $role := list "api" "worker" "dispatcher" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $role }}
+spec:
+  {{- if eq $role "api" }}
+  replicas: {{ $.Values.apiReplicas }}
+  {{- else if eq $role "dispatcher" }}
+  replicas: 1
+  {{- else if not $.Values.keda.enabled }}
+  replicas: {{ $.Values.workerReplicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: {{ $.Release.Name }}-{{ $role }}
+  template:
+    metadata:
+      labels:
+        app: {{ $.Release.Name }}-{{ $role }}
+    spec:
+      serviceAccountName: {{ $.Values.serviceAccount }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 225
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ $role }}
+          image: {{ $.Values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: {{ $.Values.secret }}
+          env:
+            - name: HOME
+              value: /tmp
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          {{- if eq $role "api" }}
+          ports:
+            - {name: http, containerPort: 3000}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 25
+            timeoutSeconds: 3
+          {{- else if eq $role "worker" }}
+          command: ["celery", "-A", "recall.jobs:queue", "worker", "-l", "INFO", "-c", "2"]
+          {{- else }}
+          command: ["python", "-m", "recall.dispatcher"]
+          {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-api
+spec:
+  selector:
+    app: {{ .Release.Name }}-api
+  ports:
+    - {port: 80, targetPort: http}
